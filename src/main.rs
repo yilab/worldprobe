@@ -7,6 +7,7 @@
 //! never writes.
 
 mod diff;
+mod inventory;
 mod package;
 
 use std::path::{Path, PathBuf};
@@ -76,6 +77,7 @@ struct WorldProbe {
     selected_tip: Option<String>,
     diff: DiffView,
     watch: Option<Watch>,
+    entities_view: EntitiesView,
 }
 
 /// How often an open package's files are looked at for a change.
@@ -152,6 +154,16 @@ enum Tab {
     Diff,
     State,
     Physics,
+}
+
+/// How the Entities tab lists the document at the head.
+#[derive(Default, PartialEq, Clone, Copy)]
+enum EntitiesView {
+    /// Grouped by what each entity is, counted, with the group's size.
+    #[default]
+    Grouped,
+    /// Every entity in id order.
+    All,
 }
 
 /// A point of the history the Diff tab compares: the base, the fold to
@@ -274,7 +286,7 @@ impl eframe::App for WorldProbe {
             ui.separator();
             match self.tab {
                 Tab::Overview => Self::overview(ui, package),
-                Tab::Entities => Self::entities(ui, package),
+                Tab::Entities => Self::entities(ui, package, &mut self.entities_view),
                 Tab::Log => Self::log(ui, package, &mut self.selected_entry),
                 Tab::Branches => Self::branches(ui, package, &mut self.selected_tip),
                 Tab::Diff => Self::diff(ui, package, &mut self.diff),
@@ -508,13 +520,106 @@ impl WorldProbe {
         }
     }
 
-    fn entities(ui: &mut egui::Ui, package: &Package) {
-        ui.label("The document at the head (the fold of the path to it):");
+    fn entities(ui: &mut egui::Ui, package: &Package, view: &mut EntitiesView) {
+        ui.horizontal(|ui| {
+            ui.label("The document at the head (the fold of the path to it):");
+            ui.selectable_value(view, EntitiesView::Grouped, "Grouped");
+            ui.selectable_value(view, EntitiesView::All, "All entities");
+        });
         ui.add_space(4.0);
         let Ok(doc) = &package.fold else {
             ui.label("The fold refused — see Overview.");
             return;
         };
+        match view {
+            EntitiesView::Grouped => Self::entities_grouped(ui, doc),
+            EntitiesView::All => Self::entities_all(ui, doc),
+        }
+    }
+
+    /// What is in the world: each kind of object, how many, and its own
+    /// size; a group opens on its members.
+    fn entities_grouped(ui: &mut egui::Ui, doc: &wt::WorldDoc) {
+        let groups = inventory::inventory(doc.entities(), &doc.creations);
+        ui.label(format!(
+            "{} entities in {} groups — by creation, else mesh asset, else shape kind, else what each carries",
+            doc.entities().count(),
+            groups.len()
+        ));
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (n, group) in groups.iter().enumerate() {
+                let (what, size_from) = match &group.kind {
+                    inventory::Kind::Creation(id) => (format!("creation {id}"), "stated box"),
+                    inventory::Kind::Mesh(_) => ("mesh asset".to_string(), ""),
+                    inventory::Kind::Shape(_) => (
+                        "shape".to_string(),
+                        if group.size.is_some_and(|s| s.is_range()) {
+                            "shapes differ: smallest to largest"
+                        } else {
+                            "shape"
+                        },
+                    ),
+                    inventory::Kind::Light | inventory::Kind::Audio => ("carries".to_string(), ""),
+                    inventory::Kind::Nothing => ("—".to_string(), ""),
+                };
+                let size = group
+                    .size
+                    .map(|s| format!("{} ({size_from})", s.display()))
+                    .unwrap_or_else(|| "—".to_string());
+                let mut header = format!(
+                    "{:>4} × {}  ·  {what}  ·  {size}",
+                    group.count(),
+                    group.label
+                );
+                if matches!(group.kind, inventory::Kind::Creation(_)) {
+                    header.push_str(&format!(
+                        "  ·  {} placed, {} parts",
+                        group.instances(),
+                        group.count() - group.instances()
+                    ));
+                }
+                egui::CollapsingHeader::new(egui::RichText::new(header).monospace())
+                    .id_salt(("inventory", n))
+                    .show(ui, |ui| {
+                        egui::Grid::new(("inventory-members", n))
+                            .num_columns(3)
+                            .striped(true)
+                            .show(ui, |ui| {
+                                ui.monospace("id");
+                                ui.monospace("name");
+                                ui.monospace("own size");
+                                ui.end_row();
+                                for member in &group.members {
+                                    ui.monospace(member.id.to_string());
+                                    let name = if member.instance {
+                                        format!("{} (instance)", member.name)
+                                    } else {
+                                        member.name.clone()
+                                    };
+                                    ui.monospace(name);
+                                    ui.monospace(
+                                        member
+                                            .size
+                                            .map(|s| inventory::Size { min: s, max: s }.display())
+                                            .unwrap_or_else(|| "—".to_string()),
+                                    );
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            }
+        });
+        ui.add_space(4.0);
+        ui.small(
+            "Sizes are each object's own, full extents in metres: a creation's stated \
+             bounding box, a shape's local extents before any transform. A range shows \
+             where members differ; a mesh asset has no size here.",
+        );
+    }
+
+    /// Every entity in id order.
+    fn entities_all(ui: &mut egui::Ui, doc: &wt::WorldDoc) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             egui::Grid::new("entities")
                 .num_columns(5)
@@ -1015,10 +1120,11 @@ mod tests {
             let mut tip = package.head.clone();
             let mut view = DiffView::for_package(&package);
             let ctx = egui::Context::default();
-            for tab in 0..7 {
+            for tab in 0..8 {
                 let mut output = ctx.run_ui(egui::RawInput::default(), |ui| match tab {
                     0 => WorldProbe::overview(ui, &package),
-                    1 => WorldProbe::entities(ui, &package),
+                    1 => WorldProbe::entities(ui, &package, &mut EntitiesView::Grouped),
+                    7 => WorldProbe::entities(ui, &package, &mut EntitiesView::All),
                     2 => WorldProbe::log(ui, &package, &mut selected),
                     3 => WorldProbe::branches(ui, &package, &mut tip),
                     4 => WorldProbe::diff(ui, &package, &mut view),
