@@ -37,6 +37,26 @@ fn inspects_the_songworld_packages() {
 }
 
 #[test]
+fn counts_what_is_in_the_songworld_world() {
+    let Some(root) = sibling("songworld") else {
+        return;
+    };
+    let package = crate_load(&root.join("world"));
+    let doc = package.fold.as_ref().expect("fold");
+    let groups = inventory::inventory(doc.entities(), &doc.creations);
+    let counted: usize = groups.iter().map(|g| g.count()).sum();
+    assert_eq!(counted, doc.entities().count(), "every entity in one group");
+    // The pillars are cuboids of one size, the veils and the stage
+    // others: one cuboid group, its size a range.
+    let cuboids = groups
+        .iter()
+        .find(|g| g.kind == inventory::Kind::Shape("cuboid"))
+        .expect("cuboids");
+    assert!(cuboids.count() >= 3);
+    assert!(cuboids.size.expect("a shape has a size").is_range());
+}
+
+#[test]
 fn inspects_the_spec_examples() {
     let Some(root) = sibling("openworldformat") else {
         return;
@@ -463,6 +483,12 @@ mod package_lib;
 #[allow(dead_code)]
 #[path = "../src/diff.rs"]
 mod diff;
+
+// The inventory too: fold in, grouped rows out, no egui. The tab reads
+// the members and their sizes; the test target doesn't.
+#[allow(dead_code)]
+#[path = "../src/inventory.rs"]
+mod inventory;
 
 fn crate_load(dir: &std::path::Path) -> package_lib::Package {
     package_lib::load(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()))

@@ -7,7 +7,7 @@ format's own Rust reference:
 | Tab | What it shows |
 |---|---|
 | **Overview** | schema version vs the reference, base → head entity counts, the head (`main`, else the last entry), the log — a torn last line skipped, a corrupt one named — `package.json` metadata; whether the package agrees with itself (`manifest.json` against the fold to the head, the files against the hashes `package.json` records); the validation verdict |
-| **Entities** | the document at the head, the fold of the path to it: id, name, shape, component flags (M/L/B/T/~/A), extension fields |
+| **Entities** | the document at the head, the fold of the path to it. **Grouped** answers what is in the world: entities grouped by the creation they are an instance of or belong to, else their mesh asset, else their shape kind, else what they carry (a light, audio, nothing) — never by name — each group counted, with its own size in metres (a creation's stated bounding box, a shape's local extents before any transform, a range where members differ, a dash for a mesh asset), and its members one click away. **All entities** lists every one in id order: id, name, shape, component flags (M/L/B/T/~/A), extension fields |
 | **Log** | every entry with its ops classified — edits, tool calls, visitor input, state deltas, clocks, merges, extension ops |
 | **Branches** | the history as a tree: tips marked, refs annotated, click a tip to fold to it |
 | **Diff** | the world at any two points of the history — the base, any entry, or `manifest.json` as written — compared as JSON: entities added, removed, changed (which fields, old → new), world fields changed |
